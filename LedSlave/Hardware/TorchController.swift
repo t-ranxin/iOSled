@@ -44,7 +44,10 @@ final class TorchController {
                               reason: "本机没有闪光灯")
         }
 
-        let available = found.maxAvailableTorchLevel
+        // 注意：maxAvailableTorchLevel 是 AVCaptureDevice 的类属性（不是实例属性），
+        // 写成 found.maxAvailableTorchLevel 会编译报错：
+        // "static member 'maxAvailableTorchLevel' cannot be used on instance of type 'AVCaptureDevice'"
+        let available = AVCaptureDevice.maxAvailableTorchLevel
         brightnessSupported = available > 0
         maxLevel = brightnessSupported ? reportedLevels : 0
         return Capability(supported: true,
