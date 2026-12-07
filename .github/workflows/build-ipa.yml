@@ -14,6 +14,9 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      # 用 -target 构建时不能带 -derivedDataPath（xcodebuild 会报
+      # "The flag -scheme, -testProductsPath, or -xctestrun is required"），
+      # 老式构建用 SYMROOT 指定产物目录。
       - name: Build (unsigned)
         run: |
           set -o pipefail
@@ -22,19 +25,26 @@ jobs:
             -target LedSlave \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build \
+            SYMROOT="$PWD/build" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Package IPA
         run: |
-          APP="build/Build/Products/Release-iphoneos/LedSlave.app"
+          APP="build/Release-iphoneos/LedSlave.app"
           if [ ! -d "$APP" ]; then
-            echo "找不到编译产物 $APP"
-            find build -name "*.app" -maxdepth 6 || true
+            FOUND=$(find build -maxdepth 6 -name "LedSlave.app" -type d | head -n 1)
+            if [ -n "$FOUND" ]; then
+              APP="$FOUND"
+            fi
+          fi
+          if [ ! -d "$APP" ]; then
+            echo "找不到编译产物，下面是 build 目录内容："
+            find build -maxdepth 4 -type d | head -n 40
             exit 1
           fi
+          echo "使用产物：$APP"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
