@@ -9,15 +9,20 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Show Xcode version
         run: xcodebuild -version
+
+      - name: Show project targets
+        run: xcodebuild -list -project LedSlave.xcodeproj
 
       # 用 -target 构建时不能带 -derivedDataPath（xcodebuild 会报
       # "The flag -scheme, -testProductsPath, or -xctestrun is required"），
       # 老式构建用 SYMROOT 指定产物目录。
       - name: Build (unsigned)
+        id: build
+        continue-on-error: true
         run: |
           set -o pipefail
           xcodebuild \
@@ -28,9 +33,45 @@ jobs:
             SYMROOT="$PWD/build" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+
+      # 把 xcodebuild 的报错写进 Step Summary 和注解：
+      # 公开仓库在 Checks 页面/运行页面就能直接看到错误行。
+      - name: Report build result
+        if: always()
+        run: |
+          if [ ! -f build.log ]; then
+            echo "没有生成 build.log" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if grep -q "BUILD SUCCEEDED" build.log; then
+            echo "BUILD SUCCEEDED" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "## xcodebuild 失败" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          grep -nE "error:|BUILD FAILED|The following build commands failed" build.log | head -n 60 >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          grep -E "error:" build.log | head -n 15 | while IFS= read -r line; do
+            echo "::error title=xcodebuild::${line}"
+          done
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Stop on build failure
+        if: steps.build.outcome == 'failure'
+        run: |
+          echo "编译失败，错误行见上面的注解 / Step Summary / build-log 产物。"
+          exit 1
 
       - name: Package IPA
+        if: steps.build.outcome == 'success'
         run: |
           APP="build/Release-iphoneos/LedSlave.app"
           if [ ! -d "$APP" ]; then
@@ -51,7 +92,8 @@ jobs:
           zip -qry LedSlave-unsigned.ipa Payload
 
       - name: Upload IPA
-        uses: actions/upload-artifact@v4
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v7
         with:
           name: LedSlave-unsigned-ipa
           path: out/LedSlave-unsigned.ipa
