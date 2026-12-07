@@ -38,7 +38,7 @@ struct RootView: View {
                 .padding(.top, 20)
                 .padding(.bottom, 28)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .modifier(KeyboardDismissModifier())
         }
         .onChange(of: scenePhase) { phase in
             switch phase {
@@ -370,6 +370,19 @@ struct StatusRow: View {
                 .font(.system(size: 13))
                 .foregroundColor(color)
                 .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+/// `scrollDismissesKeyboard` 是 iOS 16 才有的 API；
+/// 这个工程要兼容 iOS 15（15.8.8 的 iPhone 6s/7），旧系统上直接不加这个修饰符。
+struct KeyboardDismissModifier: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.scrollDismissesKeyboard(.interactively)
+        } else {
+            content
         }
     }
 }
